@@ -193,6 +193,8 @@ tr.grp td{background:var(--surface-2);font-family:var(--display);font-size:13px;
 .qadd label{font-size:12px;color:var(--ink-2);font-weight:500}
 .qadd input{width:92px}
 .qadd button{padding:6px 12px}
+.pill.sick::before{content:"S";width:auto;height:auto;background:none;font-size:10px;font-weight:700}
+.sick{color:var(--muted)}
 .pill.deload::before{content:"D";width:auto;height:auto;background:none;font-size:10px;font-weight:700}
 .tabs{display:flex;gap:8px;flex-wrap:wrap}
 .tab-btn{background:var(--surface);color:var(--ink-2)}
@@ -798,9 +800,10 @@ function fmt(v,dp){if(v==null||isNaN(v))return "–";return Number(v).toLocaleSt
 function fv(m,v){return m.fmt?m.fmt(v):fmt(v,m.dp);}
 function num(v){return (v===""||v==null||isNaN(Number(v)))?null:Number(v);}
 function isDeload(i){return (state.targets.deloadWeeks||[]).includes(i+1);}
+function isSick(i){const k=new Date(Date.parse("2026-09-21T00:00:00Z")+i*7*864e5).toISOString().slice(0,10);return (state.targets.sickWeeks||[]).includes(i+1)||!!(((state.weeks||{})[k]||{}).sickWeek);}
 function mergeTargets(t){const out=JSON.parse(JSON.stringify(DEFAULT_TARGETS));if(!t)return out;for(const k in t){if(t[k]&&typeof t[k]==="object"&&!Array.isArray(t[k]))out[k]=Object.assign(out[k]||{},t[k]);else out[k]=t[k];}return out;}
 function tstat(m,k){return (m.txt&&m.txt[k])||STATUS_TXT[k];}
-const STATUS_TXT={prog:"In progress",ahead:"Ahead",on:"On track",behind:"Behind",na:"No data",track:"Tracking",over:"Too much",deload:"Deload"};
+const STATUS_TXT={prog:"In progress",ahead:"Ahead",on:"On track",behind:"Behind",na:"No data",track:"Tracking",over:"Too much",deload:"Deload",sick:"Sick week"};
 
 /* ---------- sample data ---------- */
 function sampleWeeks(){
@@ -849,7 +852,7 @@ function series(m,weeks){
   for(let i=0;i<n;i++){
     if(m.deloadSkip&&isDeload(i))continue;
     const w=i+1;
-    if(m.key==="sessions"){if(!isDeload(i))target[i]=T.sessions.floor;continue;}
+    if(m.key==="sessions"){if(!isDeload(i)&&!isSick(i))target[i]=T.sessions.floor;continue;}
     switch(t.model){
       case "const":target[i]=t.value;break;
       case "goal":target[i]=t.value;break;
@@ -872,6 +875,7 @@ function status0(m,s,i){
   if(a==null)return "na";
   if((m.deloadSkip||m.key==="sessions")&&isDeload(i))return "deload";
   if((m.key==="rideKm"||m.key==="longRide")&&isDeload(i))return "deload";
+  if((m.key==="sessions"||m.key==="rideKm"||m.key==="longRide")&&isSick(i))return "sick";
   if(m.noTarget)return "track";
   const T=state.targets;
   if(m.key==="sessions")return a>=7?"over":a>=T.sessions.plan?"ahead":a>=T.sessions.floor?"on":"behind";
@@ -1181,7 +1185,7 @@ function render(){
   $("blockDates").textContent=`${T.blockWeeks}-week block · ${fmtD(parseD(T.blockStart))} – ${fmtD(end)} ${new Date(end).getUTCFullYear()}`;
   const logged=new Set(Object.keys(weeks).map(idxOf));
   const nowIdx=Math.floor((weekStartOf(Date.now())-parseD(T.blockStart))/(7*DAY));
-  let pl="";for(let i=0;i<T.blockWeeks;i++){const dl=isDeload(i),dz=(T.dangerWeeks||[]).includes(i+1);pl+=`<div class="plate${logged.has(i)?" done":""}${i===nowIdx?" now":""}${dz?" danger":""}" title="W${i+1} · w/c ${fmtD(dateOfIdx(i))}${dl?" · deload":""}${logged.has(i)?" · logged":""}">${dl?"D":""}</div>`;}
+  let pl="";for(let i=0;i<T.blockWeeks;i++){const dl=isDeload(i),dz=(T.dangerWeeks||[]).includes(i+1);pl+=`<div class="plate${logged.has(i)?" done":""}${i===nowIdx?" now":""}${dz?" danger":""}" title="W${i+1} · w/c ${fmtD(dateOfIdx(i))}${dl?" · deload":""}${isSick(i)?" · sick week":""}${logged.has(i)?" · logged":""}">${dl?"D":isSick(i)?"S":""}</div>`;}
   $("plates").innerHTML=pl;
   $("rackMeta").textContent=`${logged.size} of ${T.blockWeeks}${nowIdx>=0&&nowIdx<T.blockWeeks?` · now W${nowIdx+1}`:""}`;
   // Overview only scores complete weeks: the week in progress lives on This week
@@ -1194,7 +1198,7 @@ function render(){
   $("scoreTitle").textContent=skipDeload?"Last normal week v plan":"Last full week v plan";
   $("scoreWeek").textContent=scoreIdx>=0?`Week ${scoreIdx+1}, w/c ${fmtD(dateOfIdx(scoreIdx))}${skipDeload?` · Week ${lastIdx+1} was a deload, so it isn't scored: this is the week before it`:isDeload(scoreIdx)?" (deload)":""} · the week in progress is on This week`:"Shows once the first week is complete";
 
-  let rows="";const counts={ahead:0,on:0,behind:0,na:0,track:0,over:0,deload:0,prog:0};let grp="";
+  let rows="";const counts={ahead:0,on:0,behind:0,na:0,track:0,over:0,deload:0,sick:0,prog:0};let grp="";
   METRICS.forEach(m=>{if(T.runPaused&&m.group==="run")return;const s=S[m.key];if(m.group!==grp){grp=m.group;rows+=`<tr class="grp"><td colspan="7">${G[grp]}</td></tr>`;}
     const li0=lastIdxOf(s.raw.slice(0,scoreIdx+1));const li=(li0===scoreIdx||m.testOnly)?li0:-1;const a=li>=0?s.raw[li]:null;const st=li>=0?status(m,s,li):"na";counts[st]++;
     const ti=li>=0?li:Math.max(0,scoreIdx);const t=s.target[ti];const lab=s.label[ti];
@@ -1205,13 +1209,13 @@ function render(){
     const sign=v=>{if(v==null)return "–";const r=+v.toFixed(Math.max(m.dp,m.fmt===clock?2:0));const mag=m.fmt===clock?Math.round(Math.abs(r)*60)+" min":(m.fmt===plus?fmt(Math.abs(r),1):fv(m,Math.abs(r)));return (r>0?"+":r<0?"−":"±")+mag;};
     const dW=(aa!=null&&prev!=null)?aa-prev:null;const dS=(aa!=null&&first!=null&&li!==s.i0)?aa-first:null;
     const pctS=(dS!=null&&first&&m.unit==="kg"&&m.key!=="wpu")?` (${dS>=0?"+":"−"}${Math.abs(dS/first*100).toFixed(1)}%)`:"";
-    const planTxt=m.noTarget?"–":m.key==="sessions"?(isDeload(ti)?"No floor":`${T.sessions.floor}–${T.sessions.plan}`):lab?lab:(t!=null?fv(m,t)+unitOf(m,t):"–");
+    const planTxt=m.noTarget?"–":m.key==="sessions"?(isDeload(ti)?"No floor":isSick(ti)?"No floor (sick week)":`${T.sessions.floor}–${T.sessions.plan}`):lab?lab:(t!=null?fv(m,t)+unitOf(m,t):"–");
     rows+=`<tr><td class="metric">${m.label}<small>${m.sub}</small></td><td>${fv(m,a)}${unitOf(m,a)}${repTxt(m,li)}</td><td>${planTxt}</td><td class="delta ${dcls(gap)}">${sign(gap)}</td><td class="delta ${dcls(dW)}">${sign(dW)}</td><td class="delta ${dcls(dS)}">${sign(dS)}${pctS}</td><td><span class="pill ${st}">${tstat(m,st)}</span></td></tr>`;
   });
   $("scoreBody").innerHTML=rows;
 
   const scored=counts.ahead+counts.on+counts.behind+counts.over;
-  const sess=S.sessions.raw.filter((v,i)=>v!=null&&!isDeload(i));const floorHit=sess.filter(v=>v>=T.sessions.floor&&v<7).length;
+  const sess=S.sessions.raw.filter((v,i)=>v!=null&&!isDeload(i)&&!isSick(i));const floorHit=sess.filter(v=>v>=T.sessions.floor&&v<7).length;
   const bs=S.bench;const bli=lastIdxOf(bs.actual);
   const today=Date.UTC(new Date().getFullYear(),new Date().getMonth(),new Date().getDate());
   const nextSun=weekStartOf(today)+6*DAY;const sunIdx=Math.round((weekStartOf(today)-parseD(T.blockStart))/(7*DAY));
@@ -1315,7 +1319,7 @@ const TEXT_FIELDS={runPace:{parse:parsePace,show:pace,ph:"6:10"},thuBed:{parse:p
   h+=`</div>`;});$("lf-groups").innerHTML=h;})();
 function fillWeekSelect(){const sel=$("lf-week");const cur=sel.value;const T=state.targets;let o="";
   const nowIdx=Math.floor((weekStartOf(Date.now())-parseD(T.blockStart))/(7*DAY));const n=Math.max(T.blockWeeks,nowIdx+1);
-  for(let i=0;i<n;i++){const d=isoD(dateOfIdx(i));o+=`<option value="${d}">W${i+1} · w/c ${fmtD(dateOfIdx(i))}${isDeload(i)?" · deload":""}${state.weeks[d]?" · logged":""}</option>`;}
+  for(let i=0;i<n;i++){const d=isoD(dateOfIdx(i));o+=`<option value="${d}">W${i+1} · w/c ${fmtD(dateOfIdx(i))}${isDeload(i)?" · deload":""}${isSick(i)?" · sick week":""}${state.weeks[d]?" · logged":""}</option>`;}
   sel.innerHTML=o;sel.value=cur||isoD(dateOfIdx(Math.min(Math.max(nowIdx,0),n-1)));if(!sel.value)sel.selectedIndex=0;loadWeekIntoForm();}
 function loadWeekIntoForm(){const w=state.weeks[$("lf-week").value]||{};METRICS.forEach(m=>{const tf=TEXT_FIELDS[m.key];$("lf-"+m.key).value=w[m.key]==null?"":(tf?tf.show(w[m.key]):w[m.key]);});$("lf-notes").value=w.notes||"";}
 $("lf-week").addEventListener("change",loadWeekIntoForm);
@@ -1526,14 +1530,15 @@ function renderWeekToDate(){
   const kmT=S.rideKm.target[cur],lrT=S.longRide.target[cur];const lr=W.longRide!=null?W.longRide:Math.max(0,...rides.filter(r=>!r.indoor).map(r=>r.distanceKm||0));
   const sess=W.sessions!=null?W.sessions:new Set(L.rows.filter(r=>pdIn(r.d,a,b)&&r.kind!=="other"&&r.name!=="Commute ride").map(r=>r.d)).size;
   const fl=T.sessions.floor,pl=T.sessions.plan,needFloor=Math.max(0,fl-sess),needPlan=Math.max(0,pl-sess);
-  const dl=isDeload(cur);
+  const dl=isDeload(cur),sk=isSick(cur);
   // lifts logged this week vs plan
   const lifts=METRICS.filter(m=>(m.group==="strength"||m.group==="cal")&&W[m.key]!=null).map(m=>{const TT=tdTarget(m.key,liftDayIn(m.key,a));return {m,st:TT?tdStatus(m,W[m.key],W.wpuReps,TT):status0(m,S[m.key],cur),v:W[m.key],lab:TT?TT.lab+" (Todoist)":(S[m.key].label[cur]||(S[m.key].target[cur]!=null?fv(m,S[m.key].target[cur]):"–"))};});
   const up=lifts.filter(x=>x.st==="ahead"||x.st==="on"),down=lifts.filter(x=>x.st==="behind");
-  $("wk-title").textContent=`Week ${cur+1}${dl?" (deload)":""} · ${fmtD(a)} – ${fmtD(b)} · day ${dayN} of 7`;
+  $("wk-title").textContent=`Week ${cur+1}${dl?" (deload)":sk?" (sick week)":""} · ${fmtD(a)} – ${fmtD(b)} · day ${dayN} of 7`;
   // summary words
   const items=[],good=[],bad=[];
-  if(dl){items.push(pdItem("good","Consistency",`Deload week: no floor and no session target. ${sess} training day${sess===1?"":"s"} logged so far.`));}
+  if(sk){items.push(pdItem("focus","Consistency",`Sick week: no floor this week, and missed sessions don't count as a lapse. ${sess} training day${sess===1?"":"s"} logged so far. Come back when resting HR and HRV are back near normal.`));}
+  else if(dl){items.push(pdItem("good","Consistency",`Deload week: no floor and no session target. ${sess} training day${sess===1?"":"s"} logged so far.`));}
   else if(needFloor===0){items.push(pdItem("good","Consistency",`${sess} training day${sess===1?"":"s"} done, so the ${fl}-day floor is already banked${needPlan?`. One more makes the plan's ${pl}`:` and the plan's ${pl} is hit`}. Don't add a seventh.`));good.push("the floor is banked");}
   else if(needFloor>leftInc){items.push(pdItem("bad","Consistency",`${sess} training day${sess===1?"":"s"} so far and only ${left} day${left===1?"":"s"} left: the ${fl}-day floor can't be reached this week.`));bad.push("the floor is out of reach");}
   else{const tight=needFloor>=leftInc;const slack=leftInc-needFloor;items.push(pdItem(tight?"warn":"good","Consistency",`${sess} of ${fl} floor days done with ${leftInc} day${leftInc===1?"":"s"} left${todayIn?"":" (counting today)"}${tight?": no slack, every remaining day counts":`: on pace, with ${slack} day${slack===1?"":"s"} of slack`}.`));(tight?bad:good).push(tight?"no slack on the floor":"training is on pace");}
@@ -1546,7 +1551,7 @@ function renderWeekToDate(){
   const head=(good.length?pdCap(pdJoin(good.slice(0,2))):"Early days")+(bad.length?`, but ${pdJoin(bad.slice(0,2))}.`:".");
   pdSum("wk",head,items);
   $("wk-kpis").innerHTML=
-    pdKpi("Training days",`${sess}`,dl?"deload week: no floor":`floor ${fl} · plan ${pl} · ${leftInc} day${leftInc===1?"":"s"} left`,dl?["deload","Deload"]:needFloor===0?["ahead","Floor banked"]:needFloor>leftInc?["behind","Floor missed"]:["on","On pace"])+
+    pdKpi("Training days",`${sess}`,sk?"sick week: no floor":dl?"deload week: no floor":`floor ${fl} · plan ${pl} · ${leftInc} day${leftInc===1?"":"s"} left`,sk?["sick","Sick week"]:dl?["deload","Deload"]:needFloor===0?["ahead","Floor banked"]:needFloor>leftInc?["behind","Floor missed"]:["on","On pace"])+
     pdKpi("Ride distance",`${fmt(km,1)} km`,kmT!=null?`target ${fmt(kmT,0)} km · long ride ${lrT!=null?fmt(lrT,0)+" km":"–"}`:"",kmT!=null?(km>=kmT?["ahead","Target met"]:["prog",`${Math.round(km/kmT*100)}%`]):null)+
     pdKpi("Training load",`${fmt(tot,0)} pts`,pace!=null?`typical after ${daysIn} day${daysIn===1?"":"s"}: ${fmt(pace,0)} pts`:"all training, Hevy + rides + other",pace?(tot>pace*1.25?["over","Heavy"]:tot<pace*0.75?["na","Light"]:["on","Normal"]):null)+
     pdKpi("HRV",hW!=null?fmt(hW,0):"–",hB!=null?`block so far ${fmt(hB,0)}`:"",hW!=null&&hB!=null?(hW-hB<=-2?["behind","Below normal"]:["on","Normal"]):null)+
@@ -1567,7 +1572,7 @@ const MAP_MS=[["bench","Bench","kg"],["wpu","Weighted pull-up","+kg"],["pullups"
 function renderMap(){if(!$("mapSec"))return;
   const T=state.targets,weeks=activeWeeks(),cur=currentWeekIdx(),now=Date.now(),start=parseD(T.blockStart);const S={};METRICS.forEach(m=>S[m.key]=series(m,weeks));
   const total=T.blockWeeks*7,dayN=Math.max(1,Math.min(total,Math.floor((now-start)/DAY)+1));const elapsed=dayN/total*100;
-  const doneW=pdCompleted().filter(i=>!isDeload(i));const sessOf=i=>(weeks[isoD(dateOfIdx(i))]||{}).sessions;
+  const doneW=pdCompleted().filter(i=>!isDeload(i)&&!isSick(i));const sessOf=i=>(weeks[isoD(dateOfIdx(i))]||{}).sessions;
   const fh=doneW.filter(i=>sessOf(i)>=T.sessions.floor&&sessOf(i)<7).length;
   const ms=MAP_MS.map(([k,n,u])=>{const s=S[k];if(!s)return null;const raw=s.raw.map((v,i)=>isDeload(i)?null:v);const have=raw.filter(v=>v!=null);if(!have.length)return null;
     let tg=null;s.target.forEach(v=>{if(v!=null)tg=v;});if(tg==null)return null;let pace=null;s.target.forEach((v,i)=>{if(v!=null&&i<=cur)pace=v;});
@@ -1578,9 +1583,9 @@ function renderMap(){if(!$("mapSec"))return;
   const gap=overall-elapsed;$("mapHead").textContent=`${fmt(overall,0)}% of the way to your end-of-block targets with ${fmt(elapsed,0)}% of the block gone: ${gap>=3?"ahead of the clock":gap<=-3?"behind the clock":"level with the clock"}.`;
   const stat=(v,s)=>`<div class="map-stat"><div class="v">${v}</div><div class="s">${s}</div></div>`;
   $("mapStats").innerHTML=stat(`${fmt(elapsed,0)}%`,"of the block gone")+stat(`${fmt(overall,0)}%`,"average progress to targets")+stat(`${hit}/${ms.length}`,"milestones hit")+stat(`${fh}/${doneW.length}`,"training weeks at the floor or better");
-  let tr="";for(let i=0;i<T.blockWeeks;i++){const v=sessOf(i),dl=isDeload(i),isNow=i===cur,fut=i>cur;const c=MAP_CHECKS.find(x=>x.w===i+1);
+  let tr="";for(let i=0;i<T.blockWeeks;i++){const v=sessOf(i),sk=isSick(i),dl=isDeload(i)||sk,isNow=i===cur,fut=i>cur;const c=MAP_CHECKS.find(x=>x.w===i+1);
     const cls=fut?"fut":isNow?"now":dl?"dl":(v>=T.sessions.floor&&v<7?"hit":"miss");const h=v!=null?Math.max(26,Math.min(100,v/7*100)):0;
-    tr+=`<div class="mw ${cls}${dl&&!isNow?" dl":""}" title="Week ${i+1} · w/c ${fmtD(dateOfIdx(i))}${dl?" · deload":""}${v!=null?` · ${v} training day${v===1?"":"s"}`:""}${c?` · ${c.t}`:""}"><div class="mw-pin">${c?"◆":""}</div><div class="mw-bar"><div class="mw-fill" style="height:${h}%">${v!=null?v:""}</div></div><div class="mw-lab">W${i+1}</div></div>`;}
+    tr+=`<div class="mw ${cls}${dl&&!isNow?" dl":""}" title="Week ${i+1} · w/c ${fmtD(dateOfIdx(i))}${dl?(sk?" · sick week":" · deload"):""}${v!=null?` · ${v} training day${v===1?"":"s"}`:""}${c?` · ${c.t}`:""}"><div class="mw-pin">${c?"◆":""}</div><div class="mw-bar"><div class="mw-fill" style="height:${h}%">${v!=null?v:""}</div></div><div class="mw-lab">W${i+1}</div></div>`;}
   $("mapTrack").innerHTML=tr;
   $("mapNext").innerHTML=MAP_CHECKS.map(c=>{const past=c.w-1<cur;return `<span class="${past&&!c.skip?"done":""}">${c.skip?"✗ ":past?"✓ ":"◆ "}<b>W${c.w}</b> ${escapeHtml(c.t)}</span>`;}).join("");
   const val=(m,v)=>m.u==="+kg"?`+${fmt(v,1)} kg`:`${fmt(v,v%1?1:0)}${m.u?" "+m.u:""}`;
@@ -1593,7 +1598,7 @@ function renderBlockToDate(){
   const T=state.targets,cur=currentWeekIdx(),weeks=activeWeeks(),S={};METRICS.forEach(m=>S[m.key]=series(m,weeks));
   const done=pdCompleted(),n=done.length,L=pdLoads();
   $("bk-title").textContent=`${n} complete week${n===1?"":"s"} of ${T.blockWeeks} · now in week ${cur+1}`;
-  const val=(k,i)=>{if(k==="sessions"&&isDeload(i))return null;const m=METRICS.find(x=>x.key===k);const s=S[k];return m&&m.deloadSkip?s.actual[i]:s.raw[i];};
+  const val=(k,i)=>{if(k==="sessions"&&(isDeload(i)||isSick(i)))return null;const m=METRICS.find(x=>x.key===k);const s=S[k];return m&&m.deloadSkip?s.actual[i]:s.raw[i];};
   const rows=[],items=[],good=[],bad=[];const trainWks=done.filter(i=>!isDeload(i));
   PD_KEYS.forEach(k=>{const m=METRICS.find(x=>x.key===k);if(!m||(T.runPaused&&m.group==="run"))return;
     const wks=k==="bodyweight"||!trainWks.length?done:trainWks;const vs=wks.map(i=>val(k,i));const have=vs.filter(v=>v!=null);if(!have.length)return;
@@ -1604,7 +1609,7 @@ function renderBlockToDate(){
   const R=k=>rows.find(r=>r.m.key===k);
   // consistency
   const sess=done.map(i=>val("sessions",i)).filter(v=>v!=null);const fh=sess.filter(v=>v>=T.sessions.floor&&v<7).length;
-  if(sess.length){const all=fh===sess.length;items.push(pdItem(all?"good":"warn","Consistency",`${fh} of ${sess.length} non-deload weeks hit the ${T.sessions.floor}-day floor${all?". Past blocks broke in weeks 5–12; this one is still intact":""}.`));(all?good:bad).push(all?"every week has hit the floor":"the floor has slipped");}
+  if(sess.length){const all=fh===sess.length;items.push(pdItem(all?"good":"warn","Consistency",`${fh} of ${sess.length} non-deload, non-sick weeks hit the ${T.sessions.floor}-day floor${all?". Past blocks broke in weeks 5–12; this one is still intact":""}.`));(all?good:bad).push(all?"every week has hit the floor":"the floor has slipped");}
   // strength
   const lf=rows.filter(r=>r.m.group==="strength"&&r.first&&r.last!=null);const gains=lf.map(r=>({r,p:(r.last-r.first)/r.first*100}));
   if(gains.length){const b=gains.find(g=>g.r.m.key==="bench");const avgG=pdAvg(gains.map(g=>g.p));items.push(pdItem(avgG>2?"good":"warn","Strength",`Across ${gains.length} tracked lifts, top sets are up ${fmt(avgG,1)}% on average since week 1${b?`; bench e1RM ${fmt(b.r.first,1)} → ${fmt(b.r.last,1)} kg (${b.p>=0?"+":""}${fmt(b.p,1)}%)`:""}. ${gains.filter(g=>g.p>0).length} of ${gains.length} have moved up.`));if(avgG>2)good.push("strength is climbing");}
@@ -1621,7 +1626,7 @@ function renderBlockToDate(){
   pdSum("bk",head,items);$("bkSumSec").hidden=!!(state.summary&&state.summary.headline);
   const ctl=L.s.length?L.s[L.s.length-1].ctl:null,ctl0=L.s.length?L.s[Math.min(6,L.s.length-1)].ctl:null;
   $("bk-kpis").innerHTML=
-    pdKpi("Floor weeks",sess.length?`${fh}/${sess.length}`:"–",`weeks at ${T.sessions.floor}+ training days, deloads excluded`,sess.length?(fh===sess.length?["ahead","Unbroken"]:["behind","Broken"]):null)+
+    pdKpi("Floor weeks",sess.length?`${fh}/${sess.length}`:"–",`weeks at ${T.sessions.floor}+ training days, deload and sick weeks excluded`,sess.length?(fh===sess.length?["ahead","Unbroken"]:["behind","Broken"]):null)+
     pdKpi("Ridden",`${fmt(kmDone,0)} km`,`weeks 1–${n} (to ${n?fmtD(dateOfIdx(done[n-1])+6*DAY):"–"}) · plan ${fmt(kmPlan,0)} km · ${fmt(ridesList().reduce((s,r)=>s+(r.distanceKm||0),0),1)} km including this week`,kmPlan?(kmDone>=kmPlan?["ahead","Ahead"]:["behind","Behind"]):null)+
     pdKpi("Strength",gains.length?`${pdAvg(gains.map(g=>g.p))>=0?"+":""}${fmt(pdAvg(gains.map(g=>g.p)),1)}%`:"–","average top-set e1RM change since week 1",null)+
     pdKpi("Fitness",ctl!=null?fmt(ctl,0):"–",ctl0!=null?`all-training fitness, ${fmt(ctl0,0)} after week 1`:"",ctl!=null&&ctl0!=null?(ctl>ctl0+2?["ahead","Rising"]:ctl<ctl0-2?["behind","Falling"]:["on","Flat"]):null)+
@@ -1637,7 +1642,7 @@ function drawLoadBars(el,by,cur){const T=state.targets;const W=Math.max(260,el.c
   const cols={lift:"var(--series)",ride:"var(--good)",other:"var(--sample)"};
   for(let i=0;i<T.blockWeeks;i++){const x=pl+i*bw+bw*0.15,w=bw*0.7;let base=0;const b=by[i]||{lift:0,ride:0,other:0};
     ["lift","ride","other"].forEach(k=>{const v=b[k]||0;if(v>0){g+=`<rect x="${x}" y="${y(base+v)}" width="${w}" height="${y(base)-y(base+v)}" fill="${cols[k]}" opacity="${i===cur?0.5:0.9}"><title>W${i+1} ${k==="lift"?"lifting":k==="ride"?"riding":"other"}: ${fmt(v,0)} pts</title></rect>`;base+=v;}});
-    g+=`<text x="${x+w/2}" y="${H-6}" text-anchor="middle" font-size="11" fill="var(--muted)" ${F}>${isDeload(i)?"D":"W"+(i+1)}</text>`;}
+    g+=`<text x="${x+w/2}" y="${H-6}" text-anchor="middle" font-size="11" fill="var(--muted)" ${F}>${isDeload(i)?"D":isSick(i)?"S":"W"+(i+1)}</text>`;}
   el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%" role="img" aria-label="Weekly training load by type">${g}</svg>`;}
 function renderPeriods(){try{if(!$("page-week").hidden){renderWeekToDate();renderToday();}if(!$("page-overview").hidden)renderBlockToDate();}catch(e){console.error(e);}}
 new ResizeObserver(()=>{if(!$("page-overview").hidden)drawLoadBars($("bk-chart"),pdLoads().byWeek,currentWeekIdx());}).observe($("bk-chart"));
